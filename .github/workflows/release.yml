@@ -94,7 +94,7 @@ jobs:
 
       - name: Upload workflow build artifacts
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nozzlecast-android-release
           path: ${{ runner.temp }}/release-assets/*

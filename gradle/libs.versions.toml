@@ -1,7 +1,7 @@
 [versions]
 agp = "8.10.0"
-kotlin = "2.1.21"
-kotlinx-serialization = "1.8.1"
+kotlin = "2.5.0"
+kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.10.2"
 ktor = "3.1.3"
 tink = "1.16.0"
@@ -13,7 +13,7 @@ navigation-compose = "2.9.0"
 lifecycle-runtime-compose = "2.9.0"
 junit5 = "6.1.3"
 junit4 = "4.13.2"
-robolectric = "4.14.1"
+robolectric = "4.18.1"
 androidx-test-core = "1.6.1"
 work = "2.10.1"
 camerax = "1.7.0"
@@ -57,7 +57,7 @@ kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", versi
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit5" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
-robolectric-android-sdk15 = { module = "org.robolectric:android-all-instrumented", version = "15-robolectric-12650502-i7" }
+robolectric-android-sdk15 = { module = "org.robolectric:android-all-instrumented", version = "15-robolectric-14663667-2-i7" }
 androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "androidx-test-core" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 

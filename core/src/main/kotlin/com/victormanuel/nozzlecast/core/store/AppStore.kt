@@ -1215,7 +1215,7 @@ class AppStore(
 
     // MARK: Print queue & history
 
-    suspend fun loadPrints(historyLimit: Int = 40) = printsMutex.withLock {
+    suspend fun loadPrints(historyLimit: Int = 40): Unit = printsMutex.withLock {
         if (_state.value.isShowingDemoData) return
         val client = currentClient() ?: return
 

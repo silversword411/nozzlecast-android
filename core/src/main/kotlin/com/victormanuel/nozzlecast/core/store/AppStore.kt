@@ -378,7 +378,12 @@ class AppStore(
 
     suspend fun saveRelay(urlString: String, authSecret: String): Result<RelayConfig> {
         return try {
+            val previousUrl = relayConfigStore.state.value.config?.url
             val saved = relayConfigStore.save(urlString, authSecret)
+            if (saved.url != previousUrl) {
+                // A different relay may be an older one that cannot encrypt.
+                alertSyncEngine.setUnifiedPushEncryptionConfirmed(false)
+            }
             _state.update { it.copy(relayConfigured = true) }
             refreshRelayStatus(saved)
             if (_state.value.unifiedPushEndpoint != null && !_state.value.unifiedPushEncrypted) {
@@ -1778,10 +1783,23 @@ class AppStore(
         val decrypted = runCatching {
             WebPushCrypto.decryptAes128Gcm(rawBytes, keyPair)
         }.getOrNull() ?: return AlertSyncEngine.PushHandleResult.Ignored
-        return handleIncomingPush(decrypted.toString(Charsets.UTF_8))
+        alertSyncEngine.setUnifiedPushEncryptionConfirmed(true)
+        return processPushJson(decrypted.toString(Charsets.UTF_8))
     }
 
+    /**
+     * Entry point for a plaintext push payload. Older relays never encrypt, so plaintext is
+     * accepted until this registration has proven it encrypts; after that it is a downgrade and is
+     * dropped.
+     */
     suspend fun handleIncomingPush(rawJson: String): AlertSyncEngine.PushHandleResult {
+        if (alertSyncEngine.currentState().unifiedPushEncryptionConfirmed) {
+            return AlertSyncEngine.PushHandleResult.Ignored
+        }
+        return processPushJson(rawJson)
+    }
+
+    private suspend fun processPushJson(rawJson: String): AlertSyncEngine.PushHandleResult {
         val relayConfig = relayConfigStore.state.value.config
         val result = alertSyncEngine.handlePushPayload(rawJson, relayConfig)
         if (result is AlertSyncEngine.PushHandleResult.Alert) {

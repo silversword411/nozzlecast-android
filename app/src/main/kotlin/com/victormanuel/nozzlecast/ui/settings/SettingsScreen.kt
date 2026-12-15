@@ -590,13 +590,21 @@ fun SettingsScreen(
             distributor = state.unifiedPushDistributor,
             isEncrypted = state.unifiedPushEncrypted,
             onRegister = { pkg ->
-                UnifiedPushManager.register(context, pkg)
-                showUnifiedPushSheet = false
+                scope.launch {
+                    // Stays open if the token could not be saved, since nothing was registered.
+                    if (UnifiedPushManager.register(context, pkg, app.unifiedPushTokenStore)) {
+                        showUnifiedPushSheet = false
+                    }
+                }
             },
             onUnregister = {
-                UnifiedPushManager.unregister(context, state.unifiedPushDistributor)
-                scope.launch { appStore.onUnifiedPushUnregistered() }
-                showUnifiedPushSheet = false
+                scope.launch {
+                    // Stays open if the token could not be invalidated, since push is still on.
+                    val unregistered = UnifiedPushManager.unregister(context, app.unifiedPushTokenStore) {
+                        appStore.onUnifiedPushUnregistered()
+                    }
+                    if (unregistered) showUnifiedPushSheet = false
+                }
             },
             onDismiss = { showUnifiedPushSheet = false },
         )

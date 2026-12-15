@@ -11,11 +11,13 @@ import com.victormanuel.nozzlecast.core.storage.AlertPersistence
 import com.victormanuel.nozzlecast.core.storage.BambuddyConfigStore
 import com.victormanuel.nozzlecast.core.storage.CredentialStore
 import com.victormanuel.nozzlecast.core.storage.RelayConfigStore
+import com.victormanuel.nozzlecast.core.storage.UnifiedPushTokenStore
 import com.victormanuel.nozzlecast.core.storage.WebPushKeyStore
 import com.victormanuel.nozzlecast.core.store.AlertSyncEngine
 import com.victormanuel.nozzlecast.core.store.AppStore
 import com.victormanuel.nozzlecast.notifications.AlertSyncWorker
 import com.victormanuel.nozzlecast.notifications.NotificationHelper
+import com.victormanuel.nozzlecast.notifications.UnifiedPushManager
 import com.victormanuel.nozzlecast.storage.CardLayoutPreferences
 import com.victormanuel.nozzlecast.storage.FileAlertPersistence
 import com.victormanuel.nozzlecast.storage.FileLookupCacheStorage
@@ -73,6 +75,10 @@ open class NozzleCastApplication : Application() {
         WebPushKeyStore(credentialStore)
     }
 
+    val unifiedPushTokenStore: UnifiedPushTokenStore by lazy {
+        UnifiedPushTokenStore(credentialStore)
+    }
+
     val alertSyncEngine: AlertSyncEngine by lazy {
         AlertSyncEngine(
             persistence = alertPersistence,
@@ -104,6 +110,12 @@ open class NozzleCastApplication : Application() {
         notificationHelper.ensureChannels()
         applicationScope.launch {
             appStore.initialize()
+            UnifiedPushManager.migrateLegacyRegistration(
+                context = this@NozzleCastApplication,
+                hasLegacyEndpoint = appStore.state.value.unifiedPushEndpoint != null,
+                tokenStore = unifiedPushTokenStore,
+                clearState = { appStore.onUnifiedPushUnregistered() },
+            )
         }
         applicationScope.launch {
             appStore.state

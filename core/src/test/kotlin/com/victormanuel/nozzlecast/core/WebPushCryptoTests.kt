@@ -10,6 +10,7 @@ import com.victormanuel.nozzlecast.core.storage.BambuddyConfigStore
 import com.victormanuel.nozzlecast.core.storage.InMemoryAlertPersistence
 import com.victormanuel.nozzlecast.core.storage.InMemoryCredentialStore
 import com.victormanuel.nozzlecast.core.storage.RelayConfigStore
+import com.victormanuel.nozzlecast.core.storage.UnifiedPushTokenStore
 import com.victormanuel.nozzlecast.core.storage.WebPushKeyStore
 import com.victormanuel.nozzlecast.core.store.AlertSyncEngine
 import com.victormanuel.nozzlecast.core.store.AppStore
@@ -190,6 +191,13 @@ class WebPushCryptoTests {
         assertNotNull(sentP256dh)
         assertNotNull(sentAuth)
 
+        // Plaintext JSON fallback works for legacy relays that have never sent ciphertext
+        val plainRes = store.handleIncomingPushBytes(
+            """{"type":"alert","id":"plain-1","title":"Legacy Alert","body":"Plaintext fallback"}""".toByteArray(),
+        )
+        assertTrue(plainRes is AlertSyncEngine.PushHandleResult.Alert)
+        assertTrue(store.state.value.alertHistory.any { it.id == "plain-1" })
+
         // Encrypted binary alert decrypts and adds alert to history
         val encryptedAlert = WebPushCrypto.encryptAes128Gcm(
             plaintext = """{"type":"alert","id":"e2e-99","title":"Print Stopped","body":"Paused by user","printerName":"Vic P1S"}""".toByteArray(),
@@ -200,11 +208,76 @@ class WebPushCryptoTests {
         assertTrue(encRes is AlertSyncEngine.PushHandleResult.Alert)
         assertTrue(store.state.value.alertHistory.any { it.id == "e2e-99" })
 
-        // Plaintext JSON fallback still works for legacy relays
-        val plainRes = store.handleIncomingPushBytes(
-            """{"type":"alert","id":"plain-1","title":"Legacy Alert","body":"Plaintext fallback"}""".toByteArray(),
-        )
-        assertTrue(plainRes is AlertSyncEngine.PushHandleResult.Alert)
-        assertTrue(store.state.value.alertHistory.any { it.id == "plain-1" })
+        // Once the registration has delivered ciphertext, plaintext is a downgrade and is dropped
+        val downgradeJson = """{"type":"alert","id":"plain-2","title":"Downgrade","body":"Unencrypted"}"""
+        assertEquals(AlertSyncEngine.PushHandleResult.Ignored, store.handleIncomingPushBytes(downgradeJson.toByteArray()))
+        assertEquals(AlertSyncEngine.PushHandleResult.Ignored, store.handleIncomingPush(downgradeJson))
+        assertTrue(store.state.value.alertHistory.none { it.id == "plain-2" })
+
+        // Routine updates to the same registration keep the confirmation: re-saving the same relay
+        // and the distributor re-sending the same endpoint
+        store.saveRelay(urlString = "https://relay.example.com", authSecret = "relay-secret")
+        store.onUnifiedPushEndpoint("https://ntfy.sh/up-topic", "io.heckel.ntfy")
+        assertEquals(AlertSyncEngine.PushHandleResult.Ignored, store.handleIncomingPush(downgradeJson))
+
+        // A different endpoint is a new registration that has not proven it encrypts
+        store.onUnifiedPushEndpoint("https://ntfy.sh/other-topic", "io.heckel.ntfy")
+        val newEndpointJson = """{"type":"alert","id":"plain-3","title":"New endpoint","body":"Unencrypted"}"""
+        assertTrue(store.handleIncomingPush(newEndpointJson) is AlertSyncEngine.PushHandleResult.Alert)
+        assertTrue(store.handleIncomingPushBytes(encryptedAlert) !is AlertSyncEngine.PushHandleResult.Ignored)
+        assertEquals(AlertSyncEngine.PushHandleResult.Ignored, store.handleIncomingPush(downgradeJson))
+
+        // Pointing at another relay, which may be an older one, allows plaintext again
+        store.saveRelay(urlString = "https://relay2.example.com", authSecret = "relay-secret")
+        assertTrue(store.handleIncomingPush(downgradeJson) is AlertSyncEngine.PushHandleResult.Alert)
+    }
+
+    @Test
+    fun `UnifiedPushTokenStore rotates random tokens and never matches when missing or unavailable`() = runTest {
+        val creds = InMemoryCredentialStore()
+        val tokens = UnifiedPushTokenStore(creds)
+
+        assertEquals(UnifiedPushTokenStore.Status.Missing, tokens.status())
+        assertFalse(tokens.matches(null))
+        assertFalse(tokens.matches(""))
+        assertFalse(tokens.matches("default"))
+
+        val first = tokens.rotate("io.heckel.ntfy")
+        assertNotNull(first)
+        assertTrue(first.length >= 43)
+        assertTrue(tokens.matches(first))
+        assertFalse(tokens.matches(first + "x"))
+        assertFalse(tokens.matches(null))
+        assertEquals(UnifiedPushTokenStore.Status.Present(first, "io.heckel.ntfy"), tokens.status())
+        assertEquals("io.heckel.ntfy", tokens.registrationFor(first)?.distributorPackage)
+        assertNull(tokens.registrationFor("default"))
+
+        val second = tokens.rotate("org.example.distributor")
+        assertNotNull(second)
+        assertTrue(first != second)
+        assertFalse(tokens.matches(first))
+        assertTrue(tokens.matches(second))
+        assertEquals("org.example.distributor", tokens.registrationFor(second)?.distributorPackage)
+
+        // Clearing on behalf of the replaced registration leaves the current one alone.
+        assertTrue(tokens.clearIfMatches(first))
+        assertTrue(tokens.matches(second))
+
+        creds.simulatedReadUnavailable = IllegalStateException("Keystore locked")
+        assertEquals(UnifiedPushTokenStore.Status.Unavailable, tokens.status())
+        assertFalse(tokens.matches(second))
+        assertFalse(tokens.clearIfMatches(second))
+        creds.simulatedReadUnavailable = null
+        assertTrue(tokens.matches(second))
+
+        creds.simulatedWriteFailure = true
+        assertNull(tokens.rotate("io.heckel.ntfy"))
+        creds.simulatedWriteFailure = false
+        assertTrue(tokens.matches(second))
+
+        assertTrue(tokens.clearIfMatches(second))
+        assertEquals(UnifiedPushTokenStore.Status.Missing, tokens.status())
+        assertFalse(tokens.matches(second))
+        assertTrue(tokens.clearIfMatches(second))
     }
 }

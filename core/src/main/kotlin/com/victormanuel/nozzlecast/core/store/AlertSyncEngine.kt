@@ -391,11 +391,23 @@ class AlertSyncEngine(
         encrypted: Boolean = false,
     ): AlertFeedState = mutex.withLock {
         val state = loadOrCreateDeviceKeyLocked()
+        // Confirmation belongs to the endpoint: it survives updates to the same registration (a
+        // re-sent endpoint, the encrypted flag flipping) and resets when the endpoint changes.
+        val sameEndpoint = endpoint != null && endpoint == state.unifiedPushEndpoint
         val next = state.copy(
             unifiedPushEndpoint = endpoint,
             unifiedPushDistributor = distributor,
             unifiedPushEncrypted = encrypted,
+            unifiedPushEncryptionConfirmed = sameEndpoint && state.unifiedPushEncryptionConfirmed,
         )
+        persistence.saveState(next)
+        next
+    }
+
+    suspend fun setUnifiedPushEncryptionConfirmed(confirmed: Boolean): AlertFeedState = mutex.withLock {
+        val state = loadOrCreateDeviceKeyLocked()
+        if (state.unifiedPushEncryptionConfirmed == confirmed) return@withLock state
+        val next = state.copy(unifiedPushEncryptionConfirmed = confirmed)
         persistence.saveState(next)
         next
     }

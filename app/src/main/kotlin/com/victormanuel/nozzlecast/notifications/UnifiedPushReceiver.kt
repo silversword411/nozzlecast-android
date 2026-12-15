@@ -15,23 +15,30 @@ class UnifiedPushReceiver : BroadcastReceiver() {
 
         app.applicationScope.launch {
             try {
+                // The receiver is exported, so any installed app can send these actions. Only the
+                // distributor we registered with knows the connection token.
+                val token = intent.getStringExtra(EXTRA_TOKEN)
                 when (action) {
                     ACTION_NEW_ENDPOINT -> {
                         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT)
-                        val distributor = intent.getStringExtra(EXTRA_DISTRIBUTOR)
-                            ?: app.appStore.state.value.unifiedPushDistributor
-                        if (!endpoint.isNullOrBlank()) {
-                            app.appStore.onUnifiedPushEndpoint(endpoint, distributor)
+                        if (endpoint.isNullOrBlank()) return@launch
+                        UnifiedPushManager.withRegistration(app.unifiedPushTokenStore, token) {
+                            app.appStore.onUnifiedPushEndpoint(endpoint, it.distributorPackage)
                             AlertSyncWorker.scheduleOrCancel(app, shouldScheduleWorker(app))
                         }
                     }
 
                     ACTION_UNREGISTERED, ACTION_REGISTRATION_FAILED -> {
-                        app.appStore.onUnifiedPushUnregistered()
-                        AlertSyncWorker.scheduleOrCancel(app, shouldScheduleWorker(app))
+                        UnifiedPushManager.withRegistration(app.unifiedPushTokenStore, token) {
+                            app.appStore.onUnifiedPushUnregistered()
+                            // Only this callback's registration: one started meanwhile keeps its token.
+                            app.unifiedPushTokenStore.clearIfMatches(it.token)
+                            AlertSyncWorker.scheduleOrCancel(app, shouldScheduleWorker(app))
+                        }
                     }
 
                     ACTION_MESSAGE -> {
+                        if (!app.unifiedPushTokenStore.matches(token)) return@launch
                         val rawBytes = intent.getByteArrayExtra(EXTRA_BYTES_MESSAGE)
                         val handled = if (rawBytes != null) {
                             app.appStore.handleIncomingPushBytes(rawBytes)
@@ -83,8 +90,8 @@ class UnifiedPushReceiver : BroadcastReceiver() {
         private const val ACTION_REGISTRATION_FAILED = "org.unifiedpush.android.connector.REGISTRATION_FAILED"
         private const val ACTION_UNREGISTERED = "org.unifiedpush.android.connector.UNREGISTERED"
 
+        private const val EXTRA_TOKEN = "token"
         private const val EXTRA_ENDPOINT = "endpoint"
-        private const val EXTRA_DISTRIBUTOR = "distributor"
         private const val EXTRA_MESSAGE = "message"
         private const val EXTRA_BYTES_MESSAGE = "bytesMessage"
     }

@@ -31,6 +31,8 @@ data class AlertFeedState(
     val unifiedPushEndpoint: String? = null,
     val unifiedPushDistributor: String? = null,
     val unifiedPushEncrypted: Boolean = false,
+    /** True once this registration has delivered a payload that decrypted; plaintext is refused after that. */
+    val unifiedPushEncryptionConfirmed: Boolean = false,
 )
 
 @Serializable
